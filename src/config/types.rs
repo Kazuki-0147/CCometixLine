@@ -70,6 +70,7 @@ pub enum SegmentId {
     ContextWindow,
     Usage,
     Cost,
+    Cache,
     Session,
     OutputStyle,
     Update,
@@ -119,6 +120,15 @@ pub struct InputData {
     pub output_style: Option<OutputStyle>,
 }
 
+// Anthropic cache creation TTL breakdown
+#[derive(Debug, Clone, Deserialize, Serialize, Default)]
+pub struct CacheCreationDetails {
+    #[serde(default)]
+    pub ephemeral_5m_input_tokens: Option<u32>,
+    #[serde(default)]
+    pub ephemeral_1h_input_tokens: Option<u32>,
+}
+
 // OpenAI-style nested token details
 #[derive(Debug, Clone, Deserialize, Serialize, Default)]
 pub struct PromptTokensDetails {
@@ -158,6 +168,10 @@ pub struct RawUsage {
     #[serde(default)]
     pub cache_read_input_tokens: Option<u32>,
 
+    // Anthropic cache creation TTL breakdown
+    #[serde(default)]
+    pub cache_creation: Option<CacheCreationDetails>,
+
     // OpenAI-style cache fields (separate fields to handle both formats)
     #[serde(default)]
     pub cache_creation_prompt_tokens: Option<u32>,
@@ -189,6 +203,10 @@ pub struct NormalizedUsage {
     pub total_tokens: u32,
     pub cache_creation_input_tokens: u32,
     pub cache_read_input_tokens: u32,
+
+    // Cache TTL breakdown
+    pub cache_creation_5m_tokens: u32,
+    pub cache_creation_1h_tokens: u32,
 
     // Metadata for debugging and analysis
     pub calculation_source: String,
@@ -383,12 +401,24 @@ impl RawUsage {
             0
         };
 
+        // Extract cache TTL breakdown
+        let (cache_5m, cache_1h) = if let Some(ref details) = self.cache_creation {
+            (
+                details.ephemeral_5m_input_tokens.unwrap_or(0),
+                details.ephemeral_1h_input_tokens.unwrap_or(0),
+            )
+        } else {
+            (0, 0)
+        };
+
         // Assignment
         result.input_tokens = input;
         result.output_tokens = output;
         result.total_tokens = total_value;
         result.cache_creation_input_tokens = cache_creation;
         result.cache_read_input_tokens = cache_read;
+        result.cache_creation_5m_tokens = cache_5m;
+        result.cache_creation_1h_tokens = cache_1h;
         result.calculation_source = sources.join("+");
 
         result

@@ -83,6 +83,26 @@ impl Segment for ContextWindowSegment {
     }
 }
 
+/// Parse the transcript and return the full NormalizedUsage from the last assistant message.
+/// This is used by both context_window and cache segments.
+pub fn parse_transcript_normalized_usage<P: AsRef<Path>>(
+    transcript_path: P,
+) -> Option<crate::config::NormalizedUsage> {
+    let path = transcript_path.as_ref();
+
+    if let Some(usage) = try_parse_transcript_normalized(path) {
+        return Some(usage);
+    }
+
+    if !path.exists() {
+        if let Some(usage) = try_find_normalized_from_project_history(path) {
+            return Some(usage);
+        }
+    }
+
+    None
+}
+
 fn parse_transcript_usage<P: AsRef<Path>>(transcript_path: P) -> Option<u32> {
     let path = transcript_path.as_ref();
 
@@ -264,6 +284,169 @@ fn try_find_usage_from_project_history(transcript_path: &Path) -> Option<u32> {
     // Try to find usage from the most recent session
     for session_path in &session_files {
         if let Some(usage) = try_parse_transcript_file(session_path) {
+            return Some(usage);
+        }
+    }
+
+    None
+}
+
+// --- NormalizedUsage variants for cache segment ---
+
+fn try_parse_transcript_normalized(path: &Path) -> Option<crate::config::NormalizedUsage> {
+    let file = fs::File::open(path).ok()?;
+    let reader = BufReader::new(file);
+    let lines: Vec<String> = reader
+        .lines()
+        .collect::<Result<Vec<_>, _>>()
+        .unwrap_or_default();
+
+    if lines.is_empty() {
+        return None;
+    }
+
+    let last_line = lines.last()?.trim();
+    if let Ok(entry) = serde_json::from_str::<TranscriptEntry>(last_line) {
+        if entry.r#type.as_deref() == Some("summary") {
+            if let Some(leaf_uuid) = &entry.leaf_uuid {
+                let project_dir = path.parent()?;
+                return find_normalized_by_leaf_uuid(leaf_uuid, project_dir);
+            }
+        }
+    }
+
+    for line in lines.iter().rev() {
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        if let Ok(entry) = serde_json::from_str::<TranscriptEntry>(line) {
+            if entry.r#type.as_deref() == Some("assistant") {
+                if let Some(message) = &entry.message {
+                    if let Some(raw_usage) = &message.usage {
+                        return Some(raw_usage.clone().normalize());
+                    }
+                }
+            }
+        }
+    }
+
+    None
+}
+
+fn find_normalized_by_leaf_uuid(
+    leaf_uuid: &str,
+    project_dir: &Path,
+) -> Option<crate::config::NormalizedUsage> {
+    let entries = fs::read_dir(project_dir).ok()?;
+
+    for entry in entries {
+        let entry = entry.ok()?;
+        let path = entry.path();
+
+        if path.extension().and_then(|s| s.to_str()) != Some("jsonl") {
+            continue;
+        }
+
+        if let Some(usage) = search_normalized_by_uuid_in_file(&path, leaf_uuid) {
+            return Some(usage);
+        }
+    }
+
+    None
+}
+
+fn search_normalized_by_uuid_in_file(
+    path: &Path,
+    target_uuid: &str,
+) -> Option<crate::config::NormalizedUsage> {
+    let file = fs::File::open(path).ok()?;
+    let reader = BufReader::new(file);
+    let lines: Vec<String> = reader
+        .lines()
+        .collect::<Result<Vec<_>, _>>()
+        .unwrap_or_default();
+
+    for line in &lines {
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        if let Ok(entry) = serde_json::from_str::<TranscriptEntry>(line) {
+            if let Some(uuid) = &entry.uuid {
+                if uuid == target_uuid {
+                    if entry.r#type.as_deref() == Some("assistant") {
+                        if let Some(message) = &entry.message {
+                            if let Some(raw_usage) = &message.usage {
+                                return Some(raw_usage.clone().normalize());
+                            }
+                        }
+                    } else if entry.r#type.as_deref() == Some("user") {
+                        if let Some(parent_uuid) = &entry.parent_uuid {
+                            return find_normalized_assistant_by_uuid(&lines, parent_uuid);
+                        }
+                    }
+                    break;
+                }
+            }
+        }
+    }
+
+    None
+}
+
+fn find_normalized_assistant_by_uuid(
+    lines: &[String],
+    target_uuid: &str,
+) -> Option<crate::config::NormalizedUsage> {
+    for line in lines {
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        if let Ok(entry) = serde_json::from_str::<TranscriptEntry>(line) {
+            if let Some(uuid) = &entry.uuid {
+                if uuid == target_uuid && entry.r#type.as_deref() == Some("assistant") {
+                    if let Some(message) = &entry.message {
+                        if let Some(raw_usage) = &message.usage {
+                            return Some(raw_usage.clone().normalize());
+                        }
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+fn try_find_normalized_from_project_history(
+    transcript_path: &Path,
+) -> Option<crate::config::NormalizedUsage> {
+    let project_dir = transcript_path.parent()?;
+    let mut session_files: Vec<PathBuf> = Vec::new();
+    let entries = fs::read_dir(project_dir).ok()?;
+
+    for entry in entries {
+        let entry = entry.ok()?;
+        let path = entry.path();
+        if path.extension().and_then(|s| s.to_str()) == Some("jsonl") {
+            session_files.push(path);
+        }
+    }
+
+    if session_files.is_empty() {
+        return None;
+    }
+
+    session_files.sort_by_key(|path| {
+        fs::metadata(path)
+            .and_then(|m| m.modified())
+            .unwrap_or(std::time::UNIX_EPOCH)
+    });
+    session_files.reverse();
+
+    for session_path in &session_files {
+        if let Some(usage) = try_parse_transcript_normalized(session_path) {
             return Some(usage);
         }
     }

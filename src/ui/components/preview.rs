@@ -150,6 +150,17 @@ impl PreviewComponent {
                         map
                     },
                 },
+                SegmentId::Cache => SegmentData {
+                    primary: "92% · \u{2191}128k \u{2193}10k".to_string(),
+                    secondary: "".to_string(),
+                    metadata: {
+                        let mut map = HashMap::new();
+                        map.insert("cache_read".to_string(), "128000".to_string());
+                        map.insert("cache_creation".to_string(), "10000".to_string());
+                        map.insert("hit_rate".to_string(), "92.0".to_string());
+                        map
+                    },
+                },
                 SegmentId::Session => SegmentData {
                     primary: "3m45s".to_string(),
                     secondary: "\x1b[32m+156\x1b[0m \x1b[31m-23\x1b[0m".to_string(),

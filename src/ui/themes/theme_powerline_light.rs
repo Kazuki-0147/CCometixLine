@@ -119,6 +119,36 @@ pub fn context_window_segment() -> SegmentConfig {
     }
 }
 
+pub fn cache_segment() -> SegmentConfig {
+    SegmentConfig {
+        id: SegmentId::Cache,
+        enabled: false,
+        icon: IconConfig {
+            plain: "💾".to_string(),
+            nerd_font: "\u{f0ab8}".to_string(),
+        },
+        colors: ColorConfig {
+            icon: Some(AnsiColor::Rgb {
+                r: 80,
+                g: 73,
+                b: 69,
+            }),
+            text: Some(AnsiColor::Rgb {
+                r: 80,
+                g: 73,
+                b: 69,
+            }),
+            background: Some(AnsiColor::Rgb {
+                r: 184,
+                g: 187,
+                b: 38,
+            }),
+        },
+        styles: TextStyleConfig::default(),
+        options: HashMap::new(),
+    }
+}
+
 pub fn cost_segment() -> SegmentConfig {
     SegmentConfig {
         id: SegmentId::Cost,

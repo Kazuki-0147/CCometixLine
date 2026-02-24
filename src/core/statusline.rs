@@ -498,6 +498,10 @@ pub fn collect_all_segments(
                 let segment = CostSegment::new();
                 segment.collect(input)
             }
+            crate::config::SegmentId::Cache => {
+                let segment = CacheSegment::new();
+                segment.collect(input)
+            }
             crate::config::SegmentId::Session => {
                 let segment = SessionSegment::new();
                 segment.collect(input)
